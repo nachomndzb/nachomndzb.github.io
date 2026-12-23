@@ -17,7 +17,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeGame } from './game.js';
+import { makeArcade } from './arcade.js';
 
 const d = document;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -40,7 +40,8 @@ const SCRIPT = [
   ['cmd', 'dir channels'],
   ['out', ' 01-ABOUT    02-NOW    03-BEFORE    04-ELSEWHERE'],
   ['cmd', 'dir games'],
-  ['out', ' DIALUP.EXE    click the screen or press G to play'],
+  ['out', ' DIALUP.EXE   MUDANZA.EXE   BAJADA.EXE'],
+  ['out', ' click the screen or press G to play'],
   ['cmd', ''],
 ];
 
@@ -72,7 +73,8 @@ function makeScreen(onType) {
   let blinkAt = 0, startAt = null, game = null;
 
   function draw() {
-    g.fillStyle = '#050607'; g.fillRect(0, 0, 1024, 768);
+    if (game && game.transparent) g.clearRect(0, 0, 1024, 768);
+    else { g.fillStyle = '#050607'; g.fillRect(0, 0, 1024, 768); }
     g.textBaseline = 'top'; g.textAlign = 'left';
     if (game) game.draw(g); else drawTerm();
     drawGlass();
@@ -436,7 +438,7 @@ export function start(room, hooks = {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 40);
   const sound = makeSound();
   const screen = makeScreen(() => sound.key());
-  const game = makeGame({ sound });
+  const game = makeArcade({ sound });
   screen.tex.flipY = false;
 
   // ---- out of the window: sky, blocks, street, two sheets of rain, cars ----
@@ -589,12 +591,14 @@ export function start(room, hooks = {}) {
     sound.channel();
     goTo('game'); zoomBtn.textContent = 'Back to the desk';
     if (playBtn) playBtn.textContent = 'Quit game';
+    controls.enableRotate = false; controls.enableZoom = false;
     room.classList.add('gaming');
   }
   function quit() {
     if (!screen.playing) return;
     screen.quit();
     if (playBtn) playBtn.textContent = 'Play';
+    controls.enableRotate = true; controls.enableZoom = true;
     room.classList.remove('gaming');
     goTo('desk'); zoomBtn.textContent = 'Zoom';
   }
@@ -634,20 +638,33 @@ export function start(room, hooks = {}) {
   on(canvas, 'click', (e) => {
     const tap = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6; down = null;
     if (!tap) return;
-    if (screen.playing) { const r = canvas.getBoundingClientRect(); game.tap((e.clientY - r.top) / r.height); return; }
+    if (screen.playing) { if (!game.wantsHold) { const r = canvas.getBoundingClientRect(); game.tap((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); } return; }
     if (onScreen(e)) play(); else toggleZoom();
   });
   if (playBtn) on(playBtn, 'click', () => (screen.playing ? quit() : play()));
+  // in a game: hold (BAJADA steering), swipes (MUDANZA, DIALUP); the camera stays put
+  const frac = (e) => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  let holding = false;
+  on(canvas, 'pointerdown', (e) => { if (screen.playing && game.wantsHold) { holding = true; const [x, y] = frac(e); game.hold(x, y, true); } });
+  on(canvas, 'pointermove', (e) => { if (holding && screen.playing) { const [x, y] = frac(e); game.hold(x, y, true); } });
+  on(window, 'pointerup', (e) => {
+    if (holding) { holding = false; game.hold(0, 0, false); return; }
+    if (!screen.playing || !down || e.target !== canvas) return;
+    const dx = e.clientX - down[0], dy = e.clientY - down[1];
+    if (Math.hypot(dx, dy) > 36) game.swipe(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  });
+  on(window, 'keyup', (e) => { if (screen.playing && game.keyup(e.key)) e.preventDefault(); });
   let wantSound = false; try { wantSound = localStorage.getItem('site.sound') === '1'; } catch (e) {}
   if (wantSound) { const arm = () => { if (!sound.on) setSound(true); }; on(window, 'pointerdown', arm, { once: true }); on(window, 'keydown', arm, { once: true }); }
   on(window, 'keydown', (e) => {
     if (e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
     if (screen.playing) {
       const k = e.key;
-      if (k === 'ArrowUp' || k === 'w' || k === 'W') game.up();
-      else if (k === 'ArrowDown' || k === 's' || k === 'S') game.down();
-      else if (k === ' ' || k === 'Enter') { if (e.target && e.target.closest && e.target.closest('button')) return; game.action(); }
-      else if (k === 'Escape' || k === 'g' || k === 'G') quit();
+      if ((k === ' ' || k === 'Enter') && e.target && e.target.closest && e.target.closest('button')) return;
+      if (k === 'Escape') { if (!game.back()) quit(); }
+      else if (e.repeat && game.wantsHold) { /* held keys stay held */ }
+      else if (game.key(k)) { /* handled by the game */ }
+      else if (k === 'g' || k === 'G') quit();
       else if (k === 'm' || k === 'M') setSound(!sound.on);
       else return;
       e.preventDefault(); return;
@@ -729,6 +746,10 @@ export function start(room, hooks = {}) {
     if (!reduced && Math.random() < 0.02) hddUntil = t + 0.05 + Math.random() * 0.12;
     leds.led_hdd.color.setRGB(1, 0.55, 0.1).multiplyScalar(t < hddUntil ? 3 : 0);
     screen.tick(t, dt);
+    // a 3D game draws its world into its own texture, with the screen canvas laid over it
+    const v3 = screen.playing ? game.view3d : null;
+    if (v3 && v3.ready) { v3.render(renderer, screen.tex, dt, t); if (screenMat.map !== v3.texture) screenMat.map = v3.texture; }
+    else if (screenMat.map !== screen.tex) screenMat.map = screen.tex;
     grain.uniforms.time.value = t;
 
     if (fly) {

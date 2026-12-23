@@ -170,13 +170,22 @@ export function makeGame({ sound } = {}) {
   }
 
   return {
+    name: 'DIALUP.EXE',
     tick, draw, reset,
+    key(k) {
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') move(-1);
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') move(1);
+      else if (k === ' ' || k === 'Enter') this.action();
+      else return false;
+      return true;
+    },
+    swipe(dir) { if (dir === 'up') move(-1); else if (dir === 'down') move(1); },
     get mode() { return st.mode; },
     up() { move(-1); },
     down() { move(1); },
     // space / tap: dial from the title or redial after a drop
     action() { if (st.mode === 'title' || (st.mode === 'over' && st.t > 0.8)) start(); },
-    tap(yFrac) {
+    tap(xFrac, yFrac) {
       if (st.mode !== 'play') return this.action();
       yFrac < 0.5 ? move(-1) : move(1);
     },
