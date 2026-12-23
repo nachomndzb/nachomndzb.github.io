@@ -8,6 +8,11 @@
 <meta property="og:title" content="Ignacio Méndez-Bonito">
 <meta property="og:description" content="Senior AI engineer. Currently building an agentic recruitment platform for the Abu Dhabi Government at DGE. Before that BCG X, CERN and HPE.">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://nachomndzb.github.io/assets/hero.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="1000">
+<meta property="og:image:alt" content="A bedroom desk at night, around 2001: a beige PC, a CRT terminal, a desk lamp and rain on the window.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&family=VT323&display=swap">
@@ -124,6 +129,7 @@ footer.pfoot{
 #room:fullscreen{background:#06080c}
 #room.ready #gl{opacity:1}
 #still{position:absolute;inset:0;display:grid;place-items:center;transition:opacity 1s ease;z-index:1;padding:0 16px}
+#still::before{content:"";position:absolute;inset:-40px;background:#06080c url(assets/hero.jpg) center/cover no-repeat;filter:blur(18px) brightness(.45);z-index:-1}
 #room.ready #still{opacity:0;pointer-events:none}
 #noise{
   width:min(72vw,760px);max-width:100%;aspect-ratio:4/3;display:block;
@@ -321,9 +327,10 @@ footer.pfoot{
     <div class="body" id="p-body"></div>
   </section>
   <div class="hud ctl">
-    <div class="hint" id="hint">Drag to look · scroll to zoom · 1–4 channels · M sound · F full screen · ESC back</div>
+    <div class="hint" id="hint">Drag to look · scroll to zoom · 1–4 channels · L lamp · M sound · F full screen · ESC back</div>
     <div class="btns">
       <button type="button" id="zoom">Zoom</button>
+      <button type="button" id="lamp" aria-pressed="true">Lamp on</button>
       <button type="button" id="sound" aria-pressed="false">Sound off</button>
       <button type="button" id="full">Full screen</button>
       <button type="button" id="lofi">Lo-fi version</button>
@@ -360,12 +367,13 @@ async function enterRoom() {
   room.classList.remove('ready');
   noise();
   const bail = (why) => { console.warn('room unavailable:', why); readingMode(false); };
-  const timer = setTimeout(() => bail('timeout'), 15000);
+  const timer = setTimeout(() => bail('timeout'), 25000);
   try {
     mod = mod || await import('./scene.js');
     mod.start(room, {
       onReady() { clearTimeout(timer); room.classList.add('ready'); setTimeout(stopNoise, 1500); },
       onLofi() { readingMode(true); },
+      onError(e) { clearTimeout(timer); bail(e); },
     });
   } catch (e) { clearTimeout(timer); bail(e); }
 }
