@@ -17,6 +17,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { makeGame } from './game.js';
 
 const d = document;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -38,6 +39,8 @@ const SCRIPT = [
   ['out', '50+ entities - ~10,000 HR users - time-to-hire 45 -> ~20 days'],
   ['cmd', 'dir channels'],
   ['out', ' 01-ABOUT    02-NOW    03-BEFORE    04-ELSEWHERE'],
+  ['cmd', 'dir games'],
+  ['out', ' DIALUP.EXE    click the screen or press G to play'],
   ['cmd', ''],
 ];
 
@@ -66,11 +69,15 @@ function makeScreen(onType) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const st = { line: 0, chars: 0, done: false, cursor: true, osd: null, osdT: 0, dirty: true, nextAt: 0 };
-  let blinkAt = 0, startAt = null;
+  let blinkAt = 0, startAt = null, game = null;
 
   function draw() {
     g.fillStyle = '#050607'; g.fillRect(0, 0, 1024, 768);
     g.textBaseline = 'top'; g.textAlign = 'left';
+    if (game) game.draw(g); else drawTerm();
+    drawGlass();
+  }
+  function drawTerm() {
     g.font = '39px VT323, "IBM Plex Mono", monospace';
     let y = 56;
     for (let i = 0; i <= st.line && i < SCRIPT.length; i++) {
@@ -84,6 +91,8 @@ function makeScreen(onType) {
       }
       y += 46;
     }
+  }
+  function drawGlass() {
     if (st.osd) {
       const a = Math.min(1, st.osdT * 4) * Math.min(1, Math.max(0, (2.2 - st.osdT) * 2));
       g.globalAlpha = a; g.font = '110px VT323, monospace'; g.fillStyle = '#e9e9e4'; g.textAlign = 'right';
@@ -97,6 +106,7 @@ function makeScreen(onType) {
     t.needsUpdate = true; st.dirty = false;
   }
   function tick(time, dt) {
+    if (game) { game.tick(dt); if (st.osd) { st.osdT += dt; if (st.osdT > 2.2) st.osd = null; } draw(); return; }
     if (startAt === null) startAt = time + 1.1;
     if (!st.done && time >= startAt && time >= st.nextAt) {
       const [kind, text] = SCRIPT[st.line];
@@ -117,7 +127,13 @@ function makeScreen(onType) {
     if (st.osd) { st.osdT += dt; st.dirty = true; if (st.osdT > 2.2) st.osd = null; }
     if (st.dirty) draw();
   }
-  return { tex: t, tick, osd(text) { st.osd = text; st.osdT = 0; st.dirty = true; } };
+  return {
+    tex: t, tick,
+    osd(text) { st.osd = text; st.osdT = 0; st.dirty = true; },
+    play(gm) { game = gm; st.dirty = true; },
+    quit() { game = null; st.dirty = true; },
+    get playing() { return !!game; },
+  };
 }
 
 // ---------- out of the window: an Asturian street on a rainy night, in three layers ----------
@@ -302,6 +318,20 @@ function makeSound() {
       burst('bandpass', 2400, 0.4, 0.25, 0.09, t + 0.03);
       tone('square', 880, 1320, 0.035, 0.05, 0.18, t + 0.06);
     },
+    game(kind) {
+      if (!on || !ctx) return;
+      const t = ctx.currentTime;
+      if (kind === 'move') tone('square', 330, 330, 0.03, 0.004, 0.05, t);
+      else if (kind === 'packet') { tone('square', 880, 1320, 0.04, 0.004, 0.08, t); }
+      else if (kind === 'done') [523, 659, 784, 1046].forEach((f, i) => tone('square', f, f, 0.04, 0.005, 0.12, t + i * 0.09));
+      else if (kind === 'dial') {
+        // touch-tone digits, then the handshake
+        [[697, 1209], [770, 1336], [852, 1477], [697, 1336]].forEach(([a, b], i) => { tone('sine', a, a, 0.05, 0.005, 0.08, t + i * 0.11); tone('sine', b, b, 0.05, 0.005, 0.08, t + i * 0.11); });
+        tone('sine', 2100, 2100, 0.025, 0.02, 0.3, t + 0.5); burst('bandpass', 1800, 0.8, 0.2, 0.35, t + 0.85);
+      } else if (kind === 'crash') {
+        burst('highpass', 1200, 0.5, 0.45, 0.4, t); tone('sawtooth', 1400, 180, 0.05, 0.01, 0.5, t);
+      }
+    },
     click() {
       if (!on || !ctx) return;
       const t = ctx.currentTime;
@@ -406,6 +436,7 @@ export function start(room, hooks = {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 40);
   const sound = makeSound();
   const screen = makeScreen(() => sound.key());
+  const game = makeGame({ sound });
   screen.tex.flipY = false;
 
   // ---- out of the window: sky, blocks, street, two sheets of rain, cars ----
@@ -450,7 +481,7 @@ export function start(room, hooks = {}) {
     screenMat = new THREE.MeshBasicMaterial({ map: screen.tex, color: 0x000000 });
     p.crt_screen.material = screenMat;
     const glass = new THREE.Mesh(p.crt_screen.geometry, new THREE.MeshPhysicalMaterial({
-      color: 0x000000, transparent: true, opacity: 0.16, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05,
+      color: 0x000000, transparent: true, opacity: 0.12, roughness: 0.18, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 0.3,
       depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
     glass.renderOrder = 2; p.crt_screen.add(glass);
@@ -491,6 +522,13 @@ export function start(room, hooks = {}) {
     controls.enabled = false;
   }
   function goTo(name) {
+    if (name === 'game') {
+      // close enough that the tube fills the view, far enough that its whole width fits on a phone
+      view = 'zoom';
+      const fit = 0.37 / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(camera.aspect, 1.4));
+      const dist = Math.max(0.42, fit);
+      return flyTo(new THREE.Vector3(0.03, 1.005, -0.37 + dist), new THREE.Vector3(0.03, 1.003, -0.37));
+    }
     view = name;
     const v = VIEWS[name], wide = window.innerWidth > 720;
     const sx = (!panel.hidden && name === 'zoom' && wide) ? 0.26 : 0, sy = (!panel.hidden && name === 'zoom' && !wide) ? -0.14 : 0;
@@ -518,6 +556,7 @@ export function start(room, hooks = {}) {
     if (p && p.catch) p.catch(() => {});
   }
   function open(id) {
+    if (screen.playing) quit();
     const c = CHANNELS.find(x => x.id === id);
     if (!c) return close();
     const src = d.getElementById(id);
@@ -538,6 +577,25 @@ export function start(room, hooks = {}) {
   function close() {
     panel.hidden = true;
     navLinks.forEach(a => a.removeAttribute('aria-current'));
+    if (screen.playing) return;
+    goTo('desk'); zoomBtn.textContent = 'Zoom';
+  }
+  // ---- the game on the CRT ----
+  const playBtn = room.querySelector('#play');
+  function play() {
+    if (screen.playing) return;
+    if (location.hash && location.hash !== '#') { history.replaceState(null, '', location.pathname + location.search); close(); }
+    game.reset(); screen.play(game);
+    sound.channel();
+    goTo('game'); zoomBtn.textContent = 'Back to the desk';
+    if (playBtn) playBtn.textContent = 'Quit game';
+    room.classList.add('gaming');
+  }
+  function quit() {
+    if (!screen.playing) return;
+    screen.quit();
+    if (playBtn) playBtn.textContent = 'Play';
+    room.classList.remove('gaming');
     goTo('desk'); zoomBtn.textContent = 'Zoom';
   }
   function route() {
@@ -546,6 +604,7 @@ export function start(room, hooks = {}) {
   }
   function leave() { if (location.hash && location.hash !== '#') location.hash = ''; else close(); }
   function toggleZoom() {
+    if (screen.playing) return quit();
     if (!panel.hidden) return leave();
     goTo(view === 'zoom' ? 'desk' : 'zoom');
     zoomBtn.textContent = view === 'zoom' ? 'Back to the desk' : 'Zoom';
@@ -564,12 +623,37 @@ export function start(room, hooks = {}) {
   on(room.querySelector('#lofi'), 'click', () => { stop(); hooks.onLofi && hooks.onLofi(); });
   let down = null;
   on(canvas, 'pointerdown', (e) => { down = [e.clientX, e.clientY]; });
-  on(canvas, 'click', (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) toggleZoom(); down = null; });
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  function onScreen(e) {
+    if (!baked) return false;
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObject(baked.parts.crt_screen, false).length > 0;
+  }
+  on(canvas, 'click', (e) => {
+    const tap = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6; down = null;
+    if (!tap) return;
+    if (screen.playing) { const r = canvas.getBoundingClientRect(); game.tap((e.clientY - r.top) / r.height); return; }
+    if (onScreen(e)) play(); else toggleZoom();
+  });
+  if (playBtn) on(playBtn, 'click', () => (screen.playing ? quit() : play()));
   let wantSound = false; try { wantSound = localStorage.getItem('site.sound') === '1'; } catch (e) {}
   if (wantSound) { const arm = () => { if (!sound.on) setSound(true); }; on(window, 'pointerdown', arm, { once: true }); on(window, 'keydown', arm, { once: true }); }
   on(window, 'keydown', (e) => {
     if (e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
-    if (e.key === 'Escape') leave();
+    if (screen.playing) {
+      const k = e.key;
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') game.up();
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') game.down();
+      else if (k === ' ' || k === 'Enter') { if (e.target && e.target.closest && e.target.closest('button')) return; game.action(); }
+      else if (k === 'Escape' || k === 'g' || k === 'G') quit();
+      else if (k === 'm' || k === 'M') setSound(!sound.on);
+      else return;
+      e.preventDefault(); return;
+    }
+    if (e.key === 'g' || e.key === 'G') play();
+    else if (e.key === 'Escape') leave();
     else if (e.key >= '1' && e.key <= '4') location.hash = '#' + CHANNELS[+e.key - 1].id;
     else if (e.key === 'z' || e.key === 'Z') toggleZoom();
     else if (e.key === 'm' || e.key === 'M') setSound(!sound.on);

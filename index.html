@@ -201,9 +201,12 @@ footer.pfoot{
 @media (max-width:720px){
   .hud.panel{
     top:auto;left:max(16px, env(safe-area-inset-left,0px));right:max(16px, env(safe-area-inset-right,0px));
-    bottom:calc(4.4rem + env(safe-area-inset-bottom,0px));width:auto;max-height:68vh;
+    bottom:calc(6.6rem + env(safe-area-inset-bottom,0px));width:auto;max-height:62vh;
   }
   .hud.ctl .hint{display:none}
+  .hud.ctl .btns{flex-wrap:wrap;gap:.4rem}
+  .hud.ctl button{padding:.45rem .55rem;white-space:nowrap}
+  .hud.ctl #full{display:none}
   .hud .menu{gap:.8rem;font-size:.68rem}
   .hud .menu a::before{content:attr(data-ch)}
   #osd{font-size:1.5rem}
@@ -327,9 +330,10 @@ footer.pfoot{
     <div class="body" id="p-body"></div>
   </section>
   <div class="hud ctl">
-    <div class="hint" id="hint">Drag to look · scroll to zoom · 1–4 channels · L lamp · M sound · F full screen · ESC back</div>
+    <div class="hint" id="hint">Drag to look · scroll to zoom · 1–4 channels · G game · L lamp · M sound · F full screen · ESC back</div>
     <div class="btns">
       <button type="button" id="zoom">Zoom</button>
+      <button type="button" id="play">Play</button>
       <button type="button" id="lamp" aria-pressed="true">Lamp on</button>
       <button type="button" id="sound" aria-pressed="false">Sound off</button>
       <button type="button" id="full">Full screen</button>
